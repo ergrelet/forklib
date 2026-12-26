@@ -43,7 +43,7 @@ FORKLIB_EXPORT DWORD Fork(ForkSettings settings,
   // WTF???? Discard *BIZARRE* segfault in ntdll from read fs:[0x18] that you
   // can ignore???
   LPTOP_LEVEL_EXCEPTION_FILTER oldFilter =
-      SetUnhandledExceptionFilter(DiscardException);
+      SetUnhandledExceptionFilter(forklib::DiscardException);
 #endif
 
   // This is the part that actually does the forking. Everything else is just

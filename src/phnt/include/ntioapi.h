@@ -706,6 +706,8 @@ typedef struct _FILE_ID_EXTD_BOTH_DIR_INFORMATION
     WCHAR FileName[1];
 } FILE_ID_EXTD_BOTH_DIR_INFORMATION, *PFILE_ID_EXTD_BOTH_DIR_INFORMATION;
 
+// Defined in winnt.h since SDK 10.0.26100
+#ifndef NTDDI_WIN11_GE
 // private
 typedef struct _FILE_STAT_INFORMATION
 {
@@ -721,6 +723,7 @@ typedef struct _FILE_STAT_INFORMATION
     ULONG NumberOfLinks;
     ULONG EffectiveAccess;
 } FILE_STAT_INFORMATION, *PFILE_STAT_INFORMATION;
+#endif
 
 // private
 typedef struct _FILE_MEMORY_PARTITION_INFORMATION
@@ -737,6 +740,8 @@ typedef struct _FILE_MEMORY_PARTITION_INFORMATION
     } Flags;
 } FILE_MEMORY_PARTITION_INFORMATION, *PFILE_MEMORY_PARTITION_INFORMATION;
 
+// Defined in winnt.h since SDK 10.0.26100
+#ifndef NTDDI_WIN11_GE
 // private
 typedef struct _FILE_STAT_LX_INFORMATION
 {
@@ -764,6 +769,7 @@ typedef struct _FILE_CASE_SENSITIVE_INFORMATION
 {
     ULONG Flags;
 } FILE_CASE_SENSITIVE_INFORMATION, *PFILE_CASE_SENSITIVE_INFORMATION;
+#endif
 
 // NtQueryDirectoryFile types
 
