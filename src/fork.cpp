@@ -28,8 +28,10 @@ static const DWORD kSessionId = []() {
   ProcessIdToSessionId(GetProcessId(GetCurrentProcess()), &session_id);
   return session_id;
 }();
-static void* pCtrlRoutine =
-    (void*)GetProcAddress(GetModuleHandleA("kernelbase"), "CtrlRoutine");
+// Always 64-bit wide, as 32-bit versions of kernelbase also pass a zero-extended
+// pointer when connecting to csrss
+static ULONG64 ctrl_routine = reinterpret_cast<ULONG_PTR>(
+    GetProcAddress(GetModuleHandleA("kernelbase"), "CtrlRoutine"));
 
 // When a new child process is spawned, the parent must call
 // CsrClientCallServer with API number BasepCreateProcess to notify
@@ -163,9 +165,18 @@ BOOL ConnectCsrChild(const CsrRegion& csr_region, bool is_windows_11) {
   // Not required?
   LOG("FORKLIB: Link Console subsystem...\n");
   BOOLEAN ServerToServerCall{};
-  if (!NT_SUCCESS(CsrClientConnectToServer(ObjectDirectory, 1, &pCtrlRoutine,
-                                           sizeof(void*),
-                                           &ServerToServerCall))) {
+  NTSTATUS status =
+      CsrClientConnectToServer(ObjectDirectory, 1, &ctrl_routine,
+                               sizeof(ctrl_routine), &ServerToServerCall);
+#ifndef _WIN64
+  if (status == STATUS_INVALID_PARAMETER) {
+    // Fall back to a pointer-sized buffer, in case this version of Windows
+    // expects one
+    status = CsrClientConnectToServer(ObjectDirectory, 1, &ctrl_routine,
+                                      sizeof(void*), &ServerToServerCall);
+  }
+#endif
+  if (!NT_SUCCESS(status)) {
     LOG("FORKLIB: CsrClientConnectToServer failed!\n");
     return FALSE;
   }
