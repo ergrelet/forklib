@@ -8,6 +8,27 @@ Keep in mind that this library is mainly aimed at providing a fork API for
 fuzzing. Many Windows APIs (*e.g.*, `user32` APIs) won't work seemlessly in forked
 processes.
 
+## When to Use
+
+Forking on Windows is much slower than on Linux, so running a single input per
+fork is rarely the best option. Forklib is most useful for targets that are slow
+to initialize, but can't run many inputs in the same process reliably:
+
+| Target                                                       | Suggested approach                                    |
+|--------------------------------------------------------------|-------------------------------------------------------|
+| Cleans up after itself                                       | Persistent mode (i.e., loop in a single process)      |
+| Slow to start, and leaks, corrupts its state or exits        | Forklib, with as many inputs per child as possible    |
+| Fast to start                                                | A new process per input, which is simpler             |
+| Has a GUI, needs multiple threads, or relies on kernel state | A new process per input, or virtual machine snapshots |
+
+The benefit of forking is that children skip the target's initialization. Without
+any, it's only around 1.5 times faster than `CreateProcess` (~5 ms instead of
+~8 ms, in the same conditions as in [Performance](#performance)).
+
+Forking also combines well with persistent mode: fork again after a crash, a hang
+or a given number of inputs, to go back to a clean state without initializing the
+target again.
+
 ## How to Build
 
 ```
