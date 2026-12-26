@@ -45,10 +45,14 @@ there. The order of operations on the child side is therefore significant.
 The optional steps are selected by the caller for each fork, via
 `ForkSettings`.
 
-Only the calling thread exists in the child, and handles are only inherited if
-marked as such. The public API has separate helpers for harnesses to prepare
-for this before forking: `MarkAllHandlesInheritable` and
-`SuspendAllOtherThreads`.
+Only the calling thread exists in the child. Forklib doesn't acquire any lock
+before cloning, so a lock held by another thread at that time (e.g., heap, loader
+or stdio) is never released in the child, which can then deadlock. Other threads
+must therefore be idle when forking. `SuspendAllOtherThreads` doesn't guarantee
+this, since threads can be suspended while holding a lock.
+
+Handles are only inherited if marked as such. `MarkAllHandlesInheritable` lets
+harnesses do so before forking.
 
 ### WoW64
 
@@ -78,5 +82,6 @@ messages must also use the 64-bit structure layouts in this case.
   - `fork_test_c/`, `fork_test_cpp/`: small interactive examples in C and C++.
   - `fork_loop_test/`: automated test, registered with CTest. Forks repeatedly
     from one parent, like a fuzzing harness, and checks that each child is
-    usable, that it's isolated from the parent, and that no handles leak.
+    usable, that it's isolated from the parent, and that no handles leak. Also
+    covers forking while other threads are idle.
   - `fork_stdio_test/`: automated test for the `restore_stdio` setting.

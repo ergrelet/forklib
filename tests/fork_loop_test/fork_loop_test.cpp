@@ -2,6 +2,9 @@
 // a fuzzing harness would, and checks that each child process is usable.
 //
 // Usage: fork_loop_test [iterations] [notify_csrss_from_parent (0 or 1)]
+//                       [idle_threads]
+// `idle_threads` is the number of other threads present in the parent while
+// forking. They must be idle, as forking isn't safe otherwise.
 // Returns 0 on success and 1 on failure.
 #include <Windows.h>
 #include <forklib.h>
@@ -132,6 +135,34 @@ DWORD RunChildChecks(int iteration, unsigned char* buffer, HANDLE event) {
   ExitProcess(result);
 }
 
+DWORD WINAPI IdleThreadRoutine(LPVOID ready_semaphore) {
+  // Use the heap, the loader and stdio before becoming idle, to check that this
+  // doesn't leave anything behind that would affect child processes
+  const bool success =
+      CheckHeap() && CheckDll() && std::fflush(stdout) == 0;
+  if (success) ReleaseSemaphore(ready_semaphore, 1, nullptr);
+  Sleep(INFINITE);
+  return 0;
+}
+
+// Starts threads and waits for all of them to be idle.
+bool StartIdleThreads(int count) {
+  if (count == 0) return true;
+  const HANDLE ready = CreateSemaphoreA(nullptr, 0, count, nullptr);
+  if (ready == nullptr) return false;
+  for (int i = 0; i < count; ++i) {
+    const HANDLE thread =
+        CreateThread(nullptr, 0, IdleThreadRoutine, ready, 0, nullptr);
+    if (thread == nullptr) return false;
+    CloseHandle(thread);
+  }
+  for (int i = 0; i < count; ++i) {
+    if (WaitForSingleObject(ready, 10000) != WAIT_OBJECT_0) return false;
+  }
+  CloseHandle(ready);
+  return true;
+}
+
 DWORD GetHandleCount() {
   DWORD count = 0;
   GetProcessHandleCount(GetCurrentProcess(), &count);
@@ -175,6 +206,7 @@ int main(int argc, char** argv) {
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   const int iterations = argc > 1 ? std::atoi(argv[1]) : 1000;
   const bool notify = argc > 2 ? std::atoi(argv[2]) != 0 : true;
+  const int idle_threads = argc > 3 ? std::atoi(argv[3]) : 0;
   if (iterations <= kWarmupIterations) {
     std::printf("at least %d iterations are required\n", kWarmupIterations + 1);
     return 1;
@@ -188,6 +220,10 @@ int main(int argc, char** argv) {
   }
   if (GetModuleHandleA(kDllName) != nullptr) {
     std::printf("%s is already loaded in the parent\n", kDllName);
+    return 1;
+  }
+  if (!StartIdleThreads(idle_threads)) {
+    std::printf("failed to start threads\n");
     return 1;
   }
   if (!MarkAllHandlesInheritable()) {

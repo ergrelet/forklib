@@ -58,4 +58,16 @@ You must copy `dbghelp.dll` and `symsrv.dll` from the `ext` folder in your
 harness' working directory for the symbols to be automatically fetched from a
 SymSrv path.
 
-Note: the public interface is different from winnie's original forklib.
+### Forking with Multiple Threads
+
+Only the thread that calls `Fork` exists in the child process. All other threads
+must be idle (e.g., waiting on an event) when forking. If one of them is
+allocating memory, loading a DLL or using stdio, for instance, it might hold a
+lock which is never released in the child, and the child can hang.
+
+`SuspendAllOtherThreads` doesn't prevent this, as threads can be suspended while
+they hold a lock.
+
+### Differences with winnie
+
+The public interface is different from winnie's original forklib.
