@@ -107,7 +107,7 @@ BOOL EnumerateProcessHandles(void (*callback)(HANDLE, POBJECT_TYPE_INFORMATION,
 
   free(handleInfo);
 
-  return 0;
+  return TRUE;
 }
 
 }  // namespace forklib

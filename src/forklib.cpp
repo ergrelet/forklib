@@ -59,7 +59,7 @@ FORKLIB_EXPORT DWORD Fork(ForkSettings settings,
   SetUnhandledExceptionFilter(oldFilter);
 #endif
 
-  if (!result) {
+  if (result == STATUS_SUCCESS) {
     // Parent process
     LOG("FORKLIB: I'm the parent\n");
     LOG("FORKLIB: hThread = %p, hProcess = %p\n", hThread, hProcess);
@@ -82,7 +82,7 @@ FORKLIB_EXPORT DWORD Fork(ForkSettings settings,
 
     ResumeThread(hThread);  // allow the child to connect to Csr.
     return GetProcessId(hProcess);
-  } else {
+  } else if (result == STATUS_PROCESS_CLONED) {
     // Child process
     if (settings.restore_stdio) {
       // Remove these calls to improve performance, at the cost of losing stdio.
@@ -105,6 +105,10 @@ FORKLIB_EXPORT DWORD Fork(ForkSettings settings,
 
     return 0;
   }
+
+  // The clone failed, we're still in the original process
+  LOG("FORKLIB: NtCreateUserProcess failed, 0x%X\n", result);
+  return -1;
 }
 
 // Mark all handles inheritble and uncloseable. See markHandle for more info.
