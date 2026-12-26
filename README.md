@@ -15,6 +15,33 @@ cmake -B x64
 cmake --build x64 --config Release -- -maxcpucount
 ```
 
+## How to Test
+
+`fork_loop_test` forks 1,000 times from a single process and checks that each
+child is usable (memory, files, inherited handles, DLL loading, threads). It
+requires `ntdll`'s PDBs, see [How to Use](#how-to-use).
+
+```
+cmake -B x64 -DFORKLIB_BUILD_TESTS=ON
+cmake --build x64 --config Release -- -maxcpucount
+ctest --test-dir x64 -C Release
+```
+
+## Performance
+
+As a ballpark, expect around 50-60 forks per second from a single parent
+process:
+
+| Target | Forks/s |
+|--------|---------|
+| x64    | ~60     |
+| x86    | ~50     |
+
+This was measured with `fork_loop_test` on a single Windows 11 machine, with
+`restore_stdio` disabled. It covers the whole lifetime of each child, including
+the test's own checks, so the cost of forking alone is lower. Results will vary
+with your hardware, the size of the forked process and security software.
+
 ## How to Use
 
 PDBs for the `ntdll` DLLs that your system uses must be available, either from

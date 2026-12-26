@@ -69,4 +69,8 @@ messages must also use the 64-bit structure layouts in this case.
   separate DLL used by 32-bit builds only.
 - `ext/`: prebuilt `dbghelp` and `symsrv` DLLs, which let applications fetch
   PDBs from a symbol server at run time.
-- `tests/`: small interactive programs that exercise the API from C and C++.
+- `tests/`: programs that exercise the public API.
+  - `fork_test_c/`, `fork_test_cpp/`: small interactive examples in C and C++.
+  - `fork_loop_test/`: automated test, registered with CTest. Forks repeatedly
+    from one parent, like a fuzzing harness, and checks that each child is
+    usable, that it's isolated from the parent, and that no handles leak.

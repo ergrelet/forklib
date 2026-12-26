@@ -22,5 +22,6 @@ add_subdirectory("src")
 add_subdirectory("wow64ext")
 
 if(FORKLIB_BUILD_TESTS)
+  enable_testing()
   add_subdirectory("tests")
 endif()
