@@ -84,23 +84,15 @@ FORKLIB_EXPORT DWORD Fork(ForkSettings settings,
     return GetProcessId(hProcess);
   } else if (result == STATUS_PROCESS_CLONED) {
     // Child process
-    if (settings.restore_stdio) {
-      // Remove these calls to improve performance, at the cost of losing stdio.
-      FreeConsole();
-      AllocConsole();
-      SetStdHandle(STD_INPUT_HANDLE, stdin);
-      SetStdHandle(STD_OUTPUT_HANDLE, stdout);
-      SetStdHandle(STD_ERROR_HANDLE, stderr);
-    }
     LOG("I'm the child\n");
 
     if (!ConnectCsrChild(csr_region_opt.value(), is_windows_11)) {
       ExitProcess(1);
     }
 
-    if (settings.restore_stdio) {
-      // Not safe to do fopen until after ConnectCsrChild
-      forklib::ReopenStdioHandles();
+    // Not safe to use the console API until after ConnectCsrChild
+    if (settings.restore_stdio && !forklib::RestoreStdio()) {
+      LOG("FORKLIB: RestoreStdio failed\n");
     }
 
     return 0;

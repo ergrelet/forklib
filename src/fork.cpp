@@ -5,8 +5,9 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <optional>
-#include <string>
+#include <vector>
 
 // Uncodumented headers csrss stuff
 #include "csr_region.h"
@@ -202,17 +203,133 @@ BOOL ConnectCsrChild(const CsrRegion& csr_region, bool is_windows_11) {
   return TRUE;
 }
 
-// Fix stdio handles of the child. If this isn't done, the child
-// will inherit the stdio of the parent, and operations to those
-// file descriptors will just not work.
-void ReopenStdioHandles() {
-  freopen_s((FILE**)stdout, "CONOUT$", "w+", stdout);
-  freopen_s((FILE**)stdin, "CONIN$", "r", stdin);
-  freopen_s((FILE**)stderr, "CONOUT$", "w+", stdout);
+static bool IsHandleOpen(HANDLE handle) {
+  DWORD flags{};
+  return handle != nullptr && handle != INVALID_HANDLE_VALUE &&
+         GetHandleInformation(handle, &flags);
+}
 
-  SetStdHandle(STD_INPUT_HANDLE, stdin);
-  SetStdHandle(STD_OUTPUT_HANDLE, stdout);
-  SetStdHandle(STD_ERROR_HANDLE, stderr);
+// Duplicates `source` so that the new handle has the given value, which must be
+// unused. Windows doesn't let us pick the value of a handle, but unused values
+// get recycled, so we can create handles until we get the one we want.
+static bool DuplicateHandleTo(HANDLE source, HANDLE target) {
+  // Upper bound, to avoid looping for too long if the value is never recycled
+  constexpr size_t kMaxAttempts = 0x10000;
+  const HANDLE process = GetCurrentProcess();
+  std::vector<HANDLE> unwanted_handles;
+  bool found = false;
+  while (!found && unwanted_handles.size() < kMaxAttempts) {
+    HANDLE handle{};
+    if (!DuplicateHandle(process, source, process, &handle, 0, TRUE,
+                         DUPLICATE_SAME_ACCESS)) {
+      break;
+    }
+    if (handle == target) {
+      found = true;
+    } else {
+      unwanted_handles.push_back(handle);
+    }
+  }
+  for (const HANDLE handle : unwanted_handles) {
+    CloseHandle(handle);
+  }
+  return found;
+}
+
+// Gives the child its own console and attaches its standard IO to it. The
+// console handles inherited from the parent can't be used by the child.
+//
+// Setting the standard handles isn't enough, as CRTs save their values on
+// startup. There can be multiple CRTs in the process (e.g., the application's
+// and ours, when they're linked statically), and we can only access our own.
+// Therefore, we give the new handles the same values as the parent's, so that
+// every CRT ends up using the new console.
+//
+// Must be called after ConnectCsrChild.
+BOOL RestoreStdio() {
+  struct StdHandle {
+    DWORD id;
+    const char* device;
+    HANDLE value;
+    bool reserved;
+  };
+  StdHandle std_handles[] = {
+      {STD_INPUT_HANDLE, "CONIN$", GetStdHandle(STD_INPUT_HANDLE), false},
+      {STD_OUTPUT_HANDLE, "CONOUT$", GetStdHandle(STD_OUTPUT_HANDLE), false},
+      {STD_ERROR_HANDLE, "CONOUT$", GetStdHandle(STD_ERROR_HANDLE), false},
+  };
+
+  // Must be created before FreeConsole, which closes the parent's handles.
+  // Otherwise, it could be given one of the values that we want to reserve.
+  const HANDLE placeholder = CreateEventA(nullptr, FALSE, FALSE, nullptr);
+  if (placeholder == nullptr) {
+    LOG("FORKLIB: CreateEvent failed, 0x%X\n", GetLastError());
+    return FALSE;
+  }
+
+  FreeConsole();
+
+  // Reserve the values of the parent's handles, to prevent AllocConsole from
+  // using them for something else
+  for (auto& std_handle : std_handles) {
+    if (std_handle.value == nullptr ||
+        std_handle.value == INVALID_HANDLE_VALUE) {
+      continue;
+    }
+    if (IsHandleOpen(std_handle.value)) {
+      // This might be the placeholder from a previous iteration, in which case
+      // the value simply gets reserved again
+      CloseHandle(std_handle.value);
+    }
+    std_handle.reserved = DuplicateHandleTo(placeholder, std_handle.value);
+  }
+
+  const BOOL has_console = AllocConsole();
+  if (!has_console) {
+    LOG("FORKLIB: AllocConsole failed, 0x%X\n", GetLastError());
+  }
+
+  BOOL success = has_console;
+  for (size_t i = 0; i < ARRAYSIZE(std_handles); ++i) {
+    auto& std_handle = std_handles[i];
+    // stdout and stderr often share the same handle
+    bool already_restored = false;
+    for (size_t j = 0; j < i; ++j) {
+      if (std_handle.reserved && std_handles[j].value == std_handle.value) {
+        already_restored =
+            strcmp(std_handles[j].device, std_handle.device) == 0;
+        // Input and output can't share a handle, use a new value
+        std_handle.reserved = false;
+      }
+    }
+
+    if (!already_restored) {
+      SECURITY_ATTRIBUTES inheritable{sizeof(inheritable), nullptr, TRUE};
+      HANDLE console = CreateFileA(
+          std_handle.device, GENERIC_READ | GENERIC_WRITE,
+          FILE_SHARE_READ | FILE_SHARE_WRITE, &inheritable, OPEN_EXISTING, 0,
+          nullptr);
+      if (console == INVALID_HANDLE_VALUE) {
+        LOG("FORKLIB: Failed to open %s, 0x%X\n", std_handle.device,
+            GetLastError());
+        success = FALSE;
+      }
+      if (std_handle.reserved) {
+        // Release the placeholder
+        CloseHandle(std_handle.value);
+        if (console != INVALID_HANDLE_VALUE &&
+            DuplicateHandleTo(console, std_handle.value)) {
+          CloseHandle(console);
+          console = std_handle.value;
+        }
+      }
+      std_handle.value = console;
+    }
+    SetStdHandle(std_handle.id, std_handle.value);
+  }
+
+  CloseHandle(placeholder);
+  return success;
 }
 
 #ifndef _WIN64

@@ -34,6 +34,11 @@ with a copy of the parent's `ntdll` state, which claims to be connected already.
 4. **Child**: zeroes the inherited CSR state and `RtlpCurDirRef` in `ntdll`,
    reconnects to CSRSS, optionally restores standard I/O, then returns 0.
 
+Restoring standard I/O means giving the child its own console. CRTs save the
+values of the standard handles on startup, and the application's CRT may be out
+of forklib's reach, so the new console handles are given the same values as the
+parent's instead of being set through the CRT.
+
 Until the child has reconnected to CSRSS, most Win32 APIs are unsafe to call
 there. The order of operations on the child side is therefore significant.
 
@@ -74,3 +79,4 @@ messages must also use the 64-bit structure layouts in this case.
   - `fork_loop_test/`: automated test, registered with CTest. Forks repeatedly
     from one parent, like a fuzzing harness, and checks that each child is
     usable, that it's isolated from the parent, and that no handles leak.
+  - `fork_stdio_test/`: automated test for the `restore_stdio` setting.
