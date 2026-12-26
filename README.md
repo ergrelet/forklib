@@ -31,22 +31,52 @@ ctest --test-dir x64 -C Release
 
 ## Performance
 
-As a ballpark, expect around 50-60 forks per second from a single parent
-process, or around 15 with `restore_stdio` enabled:
+`fork_benchmark` measures the cost of forking alone: children connect to CSRSS,
+then exit right away. It's built along with the tests, and also requires
+`ntdll`'s PDBs:
 
-| Target | Forks/s | Forks/s with `restore_stdio` |
-|--------|---------|------------------------------|
-| x64    | ~60     | ~15                          |
-| x86    | ~50     | ~15                          |
+```
+fork_benchmark [--forks N] [--children N] [--memory MiB] [--exit-process] [--restore-stdio]
+```
 
-`restore_stdio` creates a new console for each child, which adds around 50 ms per
-fork. Keep it disabled when fuzzing, and only enable it when you need it (e.g.,
-for debugging).
+Forks per second from a single parent process, on a 6-core Windows 11 machine
+with real-time protection disabled:
 
-This was measured with `fork_loop_test` (modified to enable `restore_stdio` for
-the last column) on a single Windows 11 machine. It covers the whole lifetime of each child, including
-the test's own checks, so the cost of forking alone is lower. Results will vary
-with your hardware, the size of the forked process and security software.
+| Scenario                                     | x64  | x86  |
+|----------------------------------------------|------|------|
+| 1 child at a time                            | ~200 | ~140 |
+| 1 child at a time, exiting via `ExitProcess` | ~150 | ~100 |
+| 2 children at a time                         | ~450 | ~330 |
+| 4 children at a time                         | ~730 | ~630 |
+| 8 children at a time                         | ~720 | ~650 |
+| 1 child at a time, 256 MiB of touched memory | ~40  | ~37  |
+| 1 child at a time, `restore_stdio` enabled   | ~5   | ~5   |
+
+Results will vary with your hardware, the forked process and security software.
+
+### Forking Faster
+
+Most of the time is spent by the kernel, cloning the process and tearing it down.
+What you do in your harness thus matters more than forklib's own overhead. In
+rough order of impact:
+
+- **Run multiple inputs per child**, if the target tolerates some leftover state.
+  Fork again after a crash, or once the state is too dirty.
+- **Overlap children.** `Fork` returns as soon as the child is started, so you can
+  fork again without waiting for the previous child to exit. Running multiple
+  parent processes helps as well.
+- **Watch out for security software**, which can inspect each new process. With
+  real-time protection enabled and the CPU busy, the machine above only reached
+  ~80 forks per second on x64, with one child at a time. Consider using a
+  dedicated virtual machine for fuzzing.
+- **Keep the parent small.** The more memory it has touched, the longer it takes
+  to clone it and to tear down its children.
+- **Exit children with `TerminateProcess(GetCurrentProcess(), code)`** instead of
+  `ExitProcess`, `exit` or returning from `main`. This skips DLL detach routines
+  and `atexit` handlers, so flush what you need beforehand (e.g., buffered output
+  or coverage data).
+- **Keep `restore_stdio` disabled**, unless you need it (e.g., for debugging). It
+  creates a new console for each child, which takes from 50 to 200 ms.
 
 ## How to Use
 

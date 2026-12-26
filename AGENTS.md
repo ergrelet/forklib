@@ -85,3 +85,6 @@ messages must also use the 64-bit structure layouts in this case.
     usable, that it's isolated from the parent, and that no handles leak. Also
     covers forking while other threads are idle.
   - `fork_stdio_test/`: automated test for the `restore_stdio` setting.
+  - `fork_benchmark/`: measures forks per second, with children that exit right
+    away. Not registered with CTest. The README's performance figures come from
+    it.
